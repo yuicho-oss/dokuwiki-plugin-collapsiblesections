@@ -1,6 +1,6 @@
 # Collapsible Sections for DokuWiki
 
-Version 0.1.0 (experimental)
+Version 0.1.1 (experimental)
 
 All standard wiki sections (H1–H5) with a corresponding content container are expanded by default and can be collapsed. Add `~~COLLAPSED~~` directly below a heading to collapse that section by default.
 
