@@ -73,5 +73,47 @@ with sync_playwright() as p:
     assert nojs.locator('#childbody').is_visible()
     assert nojs.locator('#peerbody').is_visible()
     assert nojs.locator('.cs-toggle').count() == 0
+    # Include plugin: sibling wrappers, reopened level bodies, and nested includes.
+    include_html = html[:html.index('<main')] + """<main id="dokuwiki__content"><div class="page">
+    <div id="dw__toc"><a href="#included-child">Included child</a></div>
+    <h2 id="host">Host</h2><div class="level2" id="host-before">Before</div>
+    <div class="plugin_include_content" id="included">
+      <h3 id="included-title"><a href="/original">Included title</a></h3><div class="level3" id="included-body">Included body</div>
+      <h4 id="included-child" class="sectionedit20">Included child</h4><div class="level4" id="included-child-body"><div class="cs-initially-collapsed" hidden></div><p>Child</p>
+        <div class="plugin_include_content"><h5 id="nested-title">Nested</h5><div class="level5" id="nested-body">Nested body</div></div>
+      </div>
+      <div class="secedit editbutton_section editbutton_20" id="included-edit">Edit child</div>
+      <div class="inclmeta level3" id="included-footer">Source</div>
+    </div>
+    <div class="level2" id="host-after">After</div>
+    <h2 id="host-peer">Peer</h2><div class="level2" id="host-peer-body"><div class="plugin_include_content"><h3 id="inline-title">Inline title</h3><div class="level3" id="inline-body">Inline body</div></div></div>
+    </div></main></body></html>"""
+    page = browser.new_page()
+    page.set_content(include_html)
+    assert page.locator('.cs-toggle').count() == 6
+    assert page.locator('#included-title > a').get_attribute('href') == '/original'
+    assert not page.locator('#included-child-body').is_visible()
+    assert not page.locator('#included-edit').is_visible()
+    page.locator('#included-title button').click()
+    assert not page.locator('#included-child').is_visible()
+    assert page.locator('#host-after').is_visible()
+    assert page.locator('#included-footer').is_visible()
+    page.locator('#included-title button').click()
+    assert not page.locator('#included-child-body').is_visible()
+    page.locator('#host button').click()
+    assert not page.locator('#included').is_visible()
+    assert not page.locator('#host-after').is_visible()
+    assert page.locator('#host-peer-body').is_visible()
+    page.locator('#dw__toc a').click()
+    assert page.locator('#nested-body').is_visible()
+    assert page.locator('#included-edit').is_visible()
+    page.locator('#nested-title button').click()
+    assert not page.locator('#nested-body').is_visible()
+    page.locator('#inline-title button').click()
+    assert not page.locator('#inline-body').is_visible()
+    assert page.locator('#host-peer-body').is_visible()
+    page.emulate_media(media='print')
+    assert page.locator('#nested-body').is_visible()
+    assert page.locator('#inline-body').is_visible()
     browser.close()
     print('Browser smoke test passed.')

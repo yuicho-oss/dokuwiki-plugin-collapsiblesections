@@ -6,9 +6,7 @@
         // Scope to the actual wiki page, not the sidebar, navigation, or TOC.
         var root = document.querySelector('#dokuwiki__content .page');
         if (!root || root.dataset.csInitialized) return;
-        var children = Array.from(root.children);
         var sections = [];
-        var stack = [];
         var owners = new Map();
         var editOwners = new Map();
         var serial = 0;
@@ -24,40 +22,66 @@
             return element.id;
         }
 
-        // DokuWiki's XHTML renderer emits sibling hN + div.levelN pairs.
-        // Do not reparent these nodes: section edit handlers and template CSS
-        // can depend on their original relationship.
-        children.forEach(function (heading, index) {
-            if (!/^H[1-5]$/.test(heading.tagName) || !heading.id) return;
-            var level = Number(heading.tagName.slice(1));
-            var body = children[index + 1];
-            if (!body || !body.matches('div.level' + level)) body = null;
-            // Even an empty heading terminates the preceding section.
-            while (stack.length && stack[stack.length - 1].level >= level) stack.pop();
-            // Ignore unrelated template headings without a matching section.
-            if (!body) return;
-            var marker = body.firstElementChild;
-            var initiallyCollapsed = !!(marker && marker.classList.contains('cs-initially-collapsed'));
-            var section = {
-                heading: heading, body: body, level: level,
-                parents: stack.slice(), collapsed: initiallyCollapsed,
-                label: heading.textContent.trim(), button: null
-            };
-            sections.push(section);
-            addOwner(heading, stack);
-            stack.push(section);
-            addOwner(body, stack);
-            heading.classList.forEach(function (name) {
-                var match = /^sectionedit(\d+)$/.exec(name);
-                if (match) editOwners.set(match[1], section);
+        // Include wraps each imported page in .plugin_include_content and may
+        // interrupt a host section, reopening its levelN body after the include.
+        // Scan each wrapper independently without moving nodes or letting an
+        // imported heading change the host's heading stack.
+        function scanIncludes(element) {
+            element.querySelectorAll('.plugin_include_content').forEach(function (wrapper) {
+                var outer = wrapper.parentElement.closest('.plugin_include_content');
+                if (!outer || !element.contains(outer)) scan(wrapper);
             });
-        });
+        }
+
+        function scan(container) {
+            var children = Array.from(container.children);
+            var stack = [];
+            children.forEach(function (element, index) {
+                if (element.matches('.plugin_include_content')) {
+                    addOwner(element, stack);
+                    scan(element);
+                    return;
+                }
+                if (!/^H[1-5]$/.test(element.tagName) || !element.id) {
+                    var active = stack[stack.length - 1];
+                    // A resumed body belongs to the current host section.
+                    if (active && element.matches('div.level' + active.level + ':not(.inclmeta)')) {
+                        addOwner(element, stack);
+                    }
+                    scanIncludes(element);
+                    return;
+                }
+                var level = Number(element.tagName.slice(1));
+                var body = children[index + 1];
+                if (!body || !body.matches('div.level' + level + ':not(.inclmeta)')) body = null;
+                while (stack.length && stack[stack.length - 1].level >= level) stack.pop();
+                // The include wrapper can immediately follow an empty host body.
+                if (!body && !(children[index + 1] && children[index + 1].matches('.plugin_include_content'))) {
+                    addOwner(element, stack);
+                    return;
+                }
+                var marker = body && body.firstElementChild;
+                var section = {
+                    heading: element, level: level,
+                    parents: stack.slice(), collapsed: !!(marker && marker.classList.contains('cs-initially-collapsed')),
+                    label: element.textContent.trim(), button: null
+                };
+                sections.push(section);
+                addOwner(element, stack);
+                stack.push(section);
+                if (body) addOwner(body, stack);
+                element.classList.forEach(function (name) {
+                    var match = /^sectionedit(\d+)$/.exec(name);
+                    if (match) editOwners.set(match[1], section);
+                });
+            });
+        }
+        scan(root);
         if (!sections.length) return;
         root.dataset.csInitialized = 'true';
 
-        // Standalone section edit forms can occur after the section content.
-        children.forEach(function (element) {
-            if (!element.matches('.secedit.editbutton_section')) return;
+        // Section edit forms can also occur inside included pages.
+        root.querySelectorAll('.secedit.editbutton_section').forEach(function (element) {
             element.classList.forEach(function (name) {
                 var match = /^editbutton_(\d+)$/.exec(name);
                 var section = match && editOwners.get(match[1]);
